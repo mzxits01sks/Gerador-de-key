@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador Pro - Key Security</title>
+    <style>
+        body {
+            background-color: #0a0b10;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: #161821;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 0 20px rgba(0, 198, 255, 0.2);
+            width: 400px;
+            text-align: center;
+            border: 1px solid #333;
+        }
+        h1 { margin-top: 0; color: #00c6ff; font-size: 24px; text-transform: uppercase; letter-spacing: 2px; }
+        label { display: block; text-align: left; margin-bottom: 8px; color: #aaa; font-size: 14px; }
+        input, select {
+            width: 100%;
+            padding: 12px;
+            background: #000;
+            border: 1px solid #444;
+            color: white;
+            border-radius: 6px;
+            margin-bottom: 20px;
+            box-sizing: border-box;
+            outline: none;
+        }
+        input:focus, select:focus { border-color: #00c6ff; }
+        button {
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(90deg, #00c6ff, #0072ff);
+            border: none;
+            color: white;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: 0.3s;
+        }
+        button:hover { transform: scale(1.02); box-shadow: 0 0 15px rgba(0, 198, 255, 0.5); }
+        
+        .result-area { margin-top: 25px; text-align: left; }
+        .key-output {
+            background: #0f0f15;
+            border: 1px dashed #555;
+            padding: 15px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            word-break: break-all;
+            min-height: 50px;
+            color: #00ff88;
+            display: none;
+        }
+        .public-key-box {
+            margin-top: 20px;
+            background: #111;
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 11px;
+            color: #888;
+            text-align: left;
+            max-height: 100px;
+            overflow-y: auto;
+        }
+        .copy-btn {
+            background: #333;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🔐 Gerador Pro</h1>
+    
+    <label>Duração (Dias)</label>
+    <select id="daysSelect">
+        <option value="1">1 Dia</option>
+        <option value="7">1 Semana</option>
+        <option value="30" selected>1 Mês</option>
+        <option value="365">1 Ano</option>
+    </select>
+
+    <button onclick="generateKey()">GERAR CHAVE</button>
+
+    <div class="result-area">
+        <label>Sua Chave:</label>
+        <div class="key-output" id="output"></div>
+        <button class="copy-btn" onclick="copyToClipboard()">Copiar Chave</button>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <label>👇 Sua Chave Pública (Cole no APK):</label>
+        <div class="public-key-box" id="pubKeyDisplay">Aguardando geração...</div>
+    </div>
+</div>
+
+<script>
+    let cryptoKeyPair = null;
+    let signingKey = null;
+
+    async function initCrypto() {
+        if (!cryptoKeyPair) {
+            // Gera par de chaves RSA 2048 bits
+            cryptoKeyPair = await window.crypto.subtle.generateKey(
+                { 
+                    name: "RSASSA-PKCS1-v1_5", 
+                    modulusLength: 2048, 
+                    publicExponent: new Uint8Array([1, 0, 1]), 
+                    hash: "SHA-256" 
+                }, 
+                true, 
+                ["sign", "verify"]
+            );
+            
+            // Exporta a chave pública para Base64 (para você usar no Android)
+            const pubKeyBuf = await window.crypto.subtle.exportKey("spki", cryptoKeyPair.publicKey);
+            const pubKeyBase64 = btoa(String.fromCharCode(...new Uint8Array(pubKeyBuf)));
+            document.getElementById('pubKeyDisplay').innerText = pubKeyBase64;
+            
+            signingKey = cryptoKeyPair.privateKey;
+        }
+    }
+
+    async function generateKey() {
+        await initCrypto();
+        
+        const days = parseInt(document.getElementById('daysSelect').value);
+        const now = new Date();
+        const expiry = new Date(now.getTime() + (days * 24 * 60 * 60 * 1000));
+        
+        const timestampExpire = Math.floor(expiry.getTime() / 1000);
+        const randomPart = Math.random().toString(36).substring(2, 10).toUpperCase();
+        
+        // Estrutura da chave: DATA_EXPIRAÇÃO|RANDOM_ID
+        const dataToSign = `${timestampExpire}|${randomPart}`;
+        
+        // Assina os dados
+        const encoder = new TextEncoder();
+        const signatureBuffer = await window.crypto.subtle.sign("RSASSA-PKCS1-v1_5", signingKey, encoder.encode(dataToSign));
+        const signatureHex = Array.from(new Uint8Array(signatureBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+        
+        // Formato Final: HXT_TIMESTAMP_RANDOM_SIGNATURE
+        const licenseKey = `HXT_${timestampExpire}_${randomPart}_${signatureHex.substring(0, 64)}`;
+        
+        const outputDiv = document.getElementById('output');
+        outputDiv.style.display = 'block';
+        outputDiv.innerText = licenseKey;
+    }
+
+    function copyToClipboard() {
+        const text = document.getElementById('output').innerText;
+        navigator.clipboard.writeText(text).then(() => alert("Chave copiada!"));
+    }
+</script>
+
+</body>
+</html>
